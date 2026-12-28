@@ -139,6 +139,8 @@ class ForegroundService : Service() {
         val isSetStopWithTaskFlag = ForegroundServiceUtils.isSetStopWithTaskFlag(this)
 
         if (action == ForegroundServiceAction.API_STOP) {
+            // A service started with startForegroundService() must call startForeground() even if it stops right away.
+            if (!isRunningServiceState.value) runCatching { startForegroundService() }
             stopForegroundService()
             return START_NOT_STICKY
         }
