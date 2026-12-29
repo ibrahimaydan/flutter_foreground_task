@@ -37,7 +37,13 @@ class RestartReceiver : BroadcastReceiver() {
 				context, RequestCode.SET_RESTART_SERVICE_ALARM, intent, flags)
 
 			val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+			val isLongDelay = millis >= 60_000
+			if (isLongDelay && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+				PluginUtils.canScheduleExactAlarms(context)) {
+				// An alarm clock would show its icon in the status bar for the whole wait.
+				// An exact alarm still allows starting the service from the background.
+				alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, operation)
+			} else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
 				PluginUtils.canScheduleExactAlarms(context)) {
 				val info = AlarmManager.AlarmClockInfo(triggerTime, operation)
 				alarmManager.setAlarmClock(info, operation)

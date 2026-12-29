@@ -1,9 +1,11 @@
 package com.pravera.flutter_foreground_task.service
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.*
 import android.content.*
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.net.wifi.WifiManager
 import android.os.*
@@ -211,10 +213,41 @@ class ForegroundService : Service() {
         if (::foregroundTaskOptions.isInitialized) {
             val allowAutoRestart = foregroundTaskOptions.allowAutoRestart
             if (allowAutoRestart && !isCorrectlyStopped && !ForegroundServiceUtils.isSetStopWithTaskFlag(this)) {
-                Log.e(TAG, "The service will be restarted after 5 seconds because it wasn't properly stopped.")
-                RestartReceiver.setRestartAlarm(this, 5000)
+                // Without the location permission every restart fails again, so retry far less often.
+                val delayMillis = if (isLocationRestartBlocked()) 10 * 60 * 1000 else 5000
+                Log.e(TAG, "The service will be restarted after ${delayMillis / 1000} seconds because it wasn't properly stopped.")
+                RestartReceiver.setRestartAlarm(this, delayMillis)
             }
         }
+    }
+
+    /**
+     * Android 14+ refuses to start a location service from the background unless
+     * the app holds both a location permission and the background location one.
+     */
+    private fun isLocationRestartBlocked(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
+
+        return runCatching {
+            var types = if (::foregroundServiceTypes.isInitialized) {
+                foregroundServiceTypes.value
+            } else {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST
+            }
+            if (types == ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST) {
+                types = packageManager
+                    .getServiceInfo(ComponentName(this, javaClass), 0)
+                    .foregroundServiceType
+            }
+            if (types and ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION == 0) return false
+
+            fun granted(permission: String) =
+                checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+            val hasLocation = granted(Manifest.permission.ACCESS_FINE_LOCATION) ||
+                    granted(Manifest.permission.ACCESS_COARSE_LOCATION)
+            !hasLocation || !granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        }.getOrDefault(false)
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
